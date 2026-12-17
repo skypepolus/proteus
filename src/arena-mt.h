@@ -18,7 +18,8 @@
 #include <pthread.h>
 #include "hybrid_lock.h"
 
-// Extended core arena layout - Strictly cache-line isolated to prevent False Sharing
+// A whole arena is cache-line aligned and its stride is a cache-line multiple,
+// so independently locked arenas never share a physical line.
 typedef struct pt_arena {
     struct hybrid parent_lock[1];
     pt_list_t segregate[2]; // Two small segregated lists
@@ -30,6 +31,11 @@ typedef struct pt_arena {
 	void* empty_superpage_cache; 
 	uint8_t reserved1align[64 - sizeof(pt_redblack_t*) - sizeof(void*)];
 } pt_arena_t;
+
+_Static_assert(_Alignof(pt_arena_t) >= HYBRID_CACHE_LINE_BYTES,
+               "pt_arena_t must align each arena to a cache line");
+_Static_assert(sizeof(pt_arena_t) % HYBRID_CACHE_LINE_BYTES == 0,
+               "pt_arena_t must not share cache lines between arenas");
 
 typedef struct pt_superpage {
     pt_arena_t* arena_ptr;                        // 1 Word
@@ -43,7 +49,7 @@ extern pthread_once_t pt_once_control;
 typedef struct g_pt {
 	// Standard atomic int for core counting
 	_Atomic int num_cores;
-	uint8_t reserved_align[64 - sizeof(int)];
+	uint8_t reserved_align[HYBRID_CACHE_LINE_BYTES - sizeof(int)];
 	pt_arena_t* arenas;
 	// Runtime OS Page Invariants
     size_t page_size;   // e.g., 4096, 16384, or 65536

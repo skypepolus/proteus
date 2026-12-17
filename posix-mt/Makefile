@@ -12,17 +12,26 @@ UNAME_S := $(shell uname -s)
 
 ifeq ($(UNAME_S),Darwin)
     # macOS settings
-	CC          = clang
+	CC          = xcrun --sdk macosx clang
+	UNAME_M     := $(shell sysctl -n hw.machine 2>/dev/null)
     SHARED_EXT  = dylib
     SHARED_FLAG = -dynamiclib
     OZ          = -Oz
+	ARCH_FLAGS  = -arch $(UNAME_M)
+	ifeq ($(UNAME_M),arm64)
+		ARCH_FLAGS += -mcpu=native
+	endif
 else
     # Linux default settings
 	CC          = gcc
+	UNAME_M     := $(shell uname -m)
     SHARED_EXT  = so
     SHARED_FLAG = -shared
     OZ          = -Os
+    ARCH_FLAGS  =
 endif
+
+CFLAGS += $(ARCH_FLAGS)
 
 # Dynamic Shared Object Targets (Auto-selecting extension)
 TARGET_CMPCTCR_SO = libproteus-crz.$(SHARED_EXT)
@@ -60,7 +69,7 @@ all: cmpctcr cmpctmt benchcr benchmt debug
 cmpctcr: $(TARGET_CMPCTCR_SO) $(TARGET_CMPCTCR_A)
 
 $(TARGET_CMPCTCR_SO): $(OBJS_CMPCTCR)
-	$(CC) $(SHARED_FLAG) $(OZ) -flto -fno-strict-aliasing $(OBJS_CMPCTCR) -o $(TARGET_CMPCTCR_SO)
+	$(CC) $(SHARED_FLAG) $(ARCH_FLAGS) $(OZ) -flto -fno-strict-aliasing $(OBJS_CMPCTCR) -o $(TARGET_CMPCTCR_SO)
 	@echo "[Proteus Build]: Created Benchmark Shared Object -> $(TARGET_CMPCTCR_SO)"
 
 $(TARGET_CMPCTCR_A): $(OBJS_CMPCTCR)
@@ -80,7 +89,7 @@ ifeq ($(UNAME_S),Darwin)
 cmpctmt: $(TARGET_CMPCTMT_SO) $(TARGET_CMPCTMT_A)
 
 $(TARGET_CMPCTMT_SO): $(OBJS_CMPCTMT)
-	$(CC) $(SHARED_FLAG) $(OZ) -flto -fno-strict-aliasing $(OBJS_CMPCTMT) -o $(TARGET_CMPCTMT_SO)
+	$(CC) $(SHARED_FLAG) $(ARCH_FLAGS) $(OZ) -flto -fno-strict-aliasing $(OBJS_CMPCTMT) -o $(TARGET_CMPCTMT_SO)
 	@echo "[Proteus Build]: Created Benchmark Shared Object -> $(TARGET_CMPCTMT_SO)"
 
 $(TARGET_CMPCTMT_A): $(OBJS_CMPCTMT)
@@ -100,7 +109,7 @@ endif
 benchcr: $(TARGET_BENCHCR_SO) $(TARGET_BENCHCR_A)
 
 $(TARGET_BENCHCR_SO): $(OBJS_BENCHCR)
-	$(CC) $(SHARED_FLAG) -O3 -flto -fno-strict-aliasing $(OBJS_BENCHCR) -o $(TARGET_BENCHCR_SO)
+	$(CC) $(SHARED_FLAG) $(ARCH_FLAGS) -O3 -flto -fno-strict-aliasing $(OBJS_BENCHCR) -o $(TARGET_BENCHCR_SO)
 	@echo "[Proteus Build]: Created Benchmark Shared Object -> $(TARGET_BENCHCR_SO)"
 
 $(TARGET_BENCHCR_A): $(OBJS_BENCHCR)
@@ -120,7 +129,7 @@ ifeq ($(UNAME_S),Darwin)
 benchmt: $(TARGET_BENCHMT_SO) $(TARGET_BENCHMT_A)
 
 $(TARGET_BENCHMT_SO): $(OBJS_BENCHMT)
-	$(CC) $(SHARED_FLAG) -O3 -flto -fno-strict-aliasing $(OBJS_BENCHMT) -o $(TARGET_BENCHMT_SO)
+	$(CC) $(SHARED_FLAG) $(ARCH_FLAGS) -O3 -flto -fno-strict-aliasing $(OBJS_BENCHMT) -o $(TARGET_BENCHMT_SO)
 	@echo "[Proteus Build]: Created Benchmark Shared Object -> $(TARGET_BENCHMT_SO)"
 
 $(TARGET_BENCHMT_A): $(OBJS_BENCHMT)
@@ -140,7 +149,7 @@ endif
 debug: $(TARGET_DEBUG_SO) $(TARGET_DEBUG_A)
 
 $(TARGET_DEBUG_SO): $(OBJS_DEBUG)
-	$(CC) $(SHARED_FLAG) -g -O0 $(OBJS_DEBUG) -o $(TARGET_DEBUG_SO)
+	$(CC) $(SHARED_FLAG) $(ARCH_FLAGS) -g -O0 $(OBJS_DEBUG) -o $(TARGET_DEBUG_SO)
 	@echo "[Proteus Build]: Created Debugging Shared Object -> $(TARGET_DEBUG_SO)"
 
 $(TARGET_DEBUG_A): $(OBJS_DEBUG)

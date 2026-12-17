@@ -123,11 +123,22 @@ void* proteus_memalign(size_t alignment, size_t size_bytes)
 
 	alignment = alignment <= sizeof(word_t) * 2 ? sizeof(word_t) * 2 : alignment;
 
+	size_t alignment_padding = alignment <= sizeof(word_t) * 2 ? 0 : alignment - 1;
+	size_t metadata_headroom = 3 * sizeof(word_t);
+	if (alignment > SIZE_MAX - metadata_headroom
+		|| size_bytes > SIZE_MAX - metadata_headroom - alignment
+		|| size_bytes > SIZE_MAX - alignment_padding) {
+		#ifdef PT_POSIX
+		errno = ENOMEM;
+		#endif
+		return NULL;
+	}
+
 	/* ============================================================================
      * LANE 2: ARENA-BASED ALIGNMENT CARVING (ALIGNMENT > 16 BYTES)
      * ============================================================================ */
 	// Request enough padding to guarantee we can shift up to the alignment boundary
-    size_t request_bytes = size_bytes + (alignment <= sizeof(word_t) * 2 ? 0 : alignment - 1);
+    size_t request_bytes = size_bytes + alignment_padding;
     word_t request_words = PT_TOTAL_BLOCK_WORDS(request_bytes);
 
     pt_arena_t* arena = pt_arena_get_local();
@@ -207,7 +218,6 @@ void* proteus_memalign(size_t alignment, size_t size_bytes)
      * ============================================================================ */
     // Oversize the virtual memory canvas to guarantee room for the alignment shift
     // plus our 3-word system metadata block layout.
-    size_t metadata_headroom = 3 * sizeof(word_t);
     size_t total_mmap_bytes  = size_bytes + alignment + metadata_headroom;
 
     uintptr_t mmap_base = (uintptr_t)mmap(NULL, total_mmap_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -269,6 +279,13 @@ static inline word_t PT_HUGE_BLOCK_WORDS(word_t* hdr_ptr) {
 
 void* proteus_realloc(void* ptr, size_t size_bytes) 
 {
+	if (size_bytes > ((size_t)SIZE_MAX >> 1) + 1) {
+		#ifdef PT_POSIX
+		errno = ENOMEM;
+		#endif
+		return NULL;
+	}
+
 	size_t next_bytes = next_power_of_2(size_bytes);
     // 1. Edge Case Gateways
     if (ptr == NULL) {
@@ -333,7 +350,8 @@ void* proteus_realloc(void* ptr, size_t size_bytes)
      * ============================================================================ */
 		current_bytes = PT_HUGE_PAYLOAD_BYTES(hdr_ptr);
 		arena = pt_arena_get_local();
-		size_t suffix_trim = (uintptr_t)ptr + current_bytes - (((uintptr_t)ptr + next_bytes + g_pt.page_size - 1) & g_pt.page_mask);
+		size_t suffix_trim = (uintptr_t)ptr + current_bytes
+			- (((uintptr_t)ptr + next_bytes + g_pt.page_size - 1) & ~g_pt.page_mask);
 		
 		// Release the unaligned suffix back to the kernel
 		if (suffix_trim > 0) {

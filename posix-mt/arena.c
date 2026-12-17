@@ -27,7 +27,7 @@
 
 #include <stdatomic.h>
 
-__attribute__((aligned(64))) g_pt_t g_pt; 
+__attribute__((aligned(HYBRID_CACHE_LINE_BYTES))) g_pt_t g_pt;
 
 void pt_arena_prepare_fork(void) {
     // Acquire EVERY arena lock sequentially before the fork occurs
@@ -56,7 +56,7 @@ void pt_arena_child_fork(void) {
 	if(i < g_pt.num_cores) {
 		size_t alloc_bytes = ((size_t)g_pt.num_cores - i) * sizeof(struct hybrid);
 		size_t page_mask = g_pt.page_mask;
-		size_t aligned_bytes = (alloc_bytes + page_mask) & page_mask;
+		size_t aligned_bytes = (alloc_bytes + page_mask) & ~page_mask;
 		child_lock = (struct hybrid*)mmap(NULL, aligned_bytes, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 		if(MAP_FAILED == (void*)child_lock) {
 			__builtin_trap();
@@ -103,7 +103,7 @@ void pt_arena_init_routine(void)
 
 	char* watermark_bytes = getenv("PROTEUS_WATERMARK_BYTES");
 	if(watermark_bytes) {
-		g_pt.watermark_bytes = ((uintptr_t)strtoul(watermark_bytes, NULL, 10) + g_pt.page_mask) & g_pt.page_mask;
+		g_pt.watermark_bytes = ((uintptr_t)strtoul(watermark_bytes, NULL, 10) + g_pt.page_mask) & ~g_pt.page_mask;
 	} else {
 		g_pt.watermark_bytes = PT_DEFAULT_INDEX_WATERMARK_BYTES;
 	}
@@ -125,9 +125,11 @@ void pt_arena_init_routine(void)
 
     /* 2. Calculate allocation requirements */
     size_t alloc_bytes = (size_t)detected_cores * sizeof(pt_arena_t);
+	size_t page_mask = g_pt.page_mask;
+	size_t mapping_bytes = (alloc_bytes + page_mask) & ~page_mask;
     
     /* 3. Calculate allocation requirements */
-    void* raw_mapping = mmap(NULL, alloc_bytes, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+    void* raw_mapping = mmap(NULL, mapping_bytes, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 	if(MAP_FAILED == raw_mapping) {
 		__builtin_trap();
 	}
@@ -155,11 +157,10 @@ void pt_arena_init_routine(void)
 		arena->empty_superpage_cache = NULL; 
 	}
 
-	size_t page_mask = g_pt.page_mask;
-	size_t aligned_bytes = (alloc_bytes + page_mask) & page_mask;
-	if(aligned_bytes - alloc_bytes > sizeof(struct hybrid) * child_lock_count) {
-		child_lock = (struct hybrid*)&g_pt.arenas[detected_cores];
-		child_lock_count = (aligned_bytes - alloc_bytes) / sizeof(struct hybrid);
+	size_t child_lock_bytes = mapping_bytes - alloc_bytes;
+	if(child_lock_bytes >= sizeof(struct hybrid)) {
+		child_lock = (struct hybrid*)((uintptr_t)raw_mapping + alloc_bytes);
+		child_lock_count = child_lock_bytes / sizeof(struct hybrid);
 	}
 
 	// Finally, store the core count using Release semantics. 

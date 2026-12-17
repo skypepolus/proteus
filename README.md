@@ -2,6 +2,9 @@
 
 A hyper-concurrent, thread-agnostic, per-core arena memory allocator featuring layout-driven cross-thread deallocation routing, cascading segregated list-splitting, and geometric differential watermark virtual memory eviction.
 
+Current M5 benchmark results and reproduction instructions are in
+[BENCHMARK.md](BENCHMARK.md).
+
 ---
 
 ## Abstract
@@ -27,9 +30,10 @@ proteus/
 ├── Makefile                # Unified build system linking proteus + hybrid-lock
 ├── .gitmodules             # Tracks the hybrid-lock submodule configuration
 ├── README.md               # Core architectural documentation & build guides
+├── BENCHMARK.md            # Benchmark methodology, M5 results, and limitations
 ├── ALGORITHM.md            # Theoretical foundations, proofs, and academic citations
 ├── deps/
-│   └── hybrid-lock/        # Git Submodule: Cache-isolated atomic spin-semaphore
+│   └── hybrid-lock/        # Git Submodule: Cache-isolated adaptive lock
 │       └─── include/
 │           └── hybrid_lock.h
 ├── include/
@@ -66,12 +70,20 @@ Before compiling, fetch and sync the header-only atomic `hybrid-lock` submodule 
 make init-deps
 ```
 
-### 2. Compile the Static Library
-To build the production-ready library (`libproteus.a`) with aggressive compiler loop unrolling and macro inlining optimizations (`-O3`):
+### 2. Compile the Libraries
+Build the optimized multi-threaded core-routed profile used by
+`proteus-bench`:
 ```bash
-make -C posix-st
-make -C posix-mt
+make -C posix-mt benchcr
 ```
+
+This creates `posix-mt/libproteus-cr3.so` on Linux and
+`posix-mt/libproteus-cr3.dylib` on macOS. Apple Silicon builds match the
+current architecture and use native CPU tuning (`-mcpu=native`). The
+multi-threaded structures use 128-byte lock and arena boundaries on Apple
+silicon, matching the M-series cache-line geometry.
+Build the compact single-threaded profile separately with
+`make -C posix-st bench` when needed.
 
 ### 3. Compiling and Executing the Stress Test
 To evaluate the allocator under heavy multi-threaded contention, cross-thread freeing cycles, and size mutations, move the stress verification file into the `tests/` directory and compile with the verification suite:

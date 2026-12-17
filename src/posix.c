@@ -19,6 +19,7 @@
 #ifdef PT_POSIX 
 #include <string.h>
 #include <errno.h>
+#include <stdint.h>
 #else
 
 extern int errno;
@@ -47,6 +48,10 @@ PT_EXPORT void* realloc(void* ptr, size_t size) {
 }
 
 PT_EXPORT void* calloc(size_t nmemb, size_t size) {
+    if (size != 0 && nmemb > SIZE_MAX / size) {
+        errno = ENOMEM;
+        return NULL;
+    }
     size_t total = nmemb * size;
     void* ptr = proteus_memalign(0, total);
     if (ptr) {
@@ -90,7 +95,9 @@ PT_EXPORT void* memalign(size_t alignment, size_t size) {
 }
 
 PT_EXPORT void* aligned_alloc(size_t alignment, size_t size) { 
-	if(0 == alignment % size) {
+	if (sizeof(void*) <= alignment
+        && 0 == (alignment & (alignment - 1))
+        && 0 == size % alignment) {
 		return memalign(alignment, size);
 	}
 	errno = EINVAL;

@@ -29,12 +29,17 @@ void pt_arena_init_routine(void);
 		#if defined(__aarch64__)
         // ---------------------------------------------------------
         // Apple Silicon (M-Series) Fast-Path
-        // Reads the Thread ID Register. Executes in ~1 cycle.
+        // Mix the stable thread-pointer register into a compact arena ID.
+        // Its low bits are alignment bits on macOS, so using them directly
+        // collapses independently scheduled threads onto the same arena.
         // ---------------------------------------------------------
         static inline int get_proteus_arena_id(int max_arenas) {
             uint64_t tpidrro;
             __asm__ volatile ("mrs %0, tpidrro_el0" : "=r" (tpidrro));
-            return (int)(tpidrro & 0xFF) % max_arenas;
+            tpidrro ^= tpidrro >> 33;
+            tpidrro *= UINT64_C(0xff51afd7ed558ccd);
+            tpidrro ^= tpidrro >> 33;
+            return (int)(tpidrro % (uint64_t)max_arenas);
         }
 
 		#elif defined(__x86_64__)
